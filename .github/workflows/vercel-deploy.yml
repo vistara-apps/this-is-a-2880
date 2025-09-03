@@ -28,26 +28,45 @@ jobs:
       env:
         NODE_OPTIONS: --max-old-space-size=4096
 
+    - name: Check for Vercel secrets
+      id: vercel-secrets
+      run: |
+        if [[ -z "${{ secrets.VERCEL_TOKEN }}" || -z "${{ secrets.VERCEL_ORG_ID }}" || -z "${{ secrets.VERCEL_PROJECT_ID }}" ]]; then
+          echo "Missing required Vercel secrets. Skipping deployment."
+          echo "has_secrets=false" >> $GITHUB_OUTPUT
+        else
+          echo "has_secrets=true" >> $GITHUB_OUTPUT
+        fi
+
     - name: Deploy to Vercel (Production)
-      if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+      if: |
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && 
+        steps.vercel-secrets.outputs.has_secrets == 'true'
       uses: amondnet/vercel-action@v25
       with:
         vercel-token: ${{ secrets.VERCEL_TOKEN }}
         vercel-args: '--prod'
         vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
         vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+        github-comment: true
 
     - name: Deploy to Vercel (Preview)
-      if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master'
+      if: |
+        github.ref != 'refs/heads/main' && 
+        github.ref != 'refs/heads/master' && 
+        steps.vercel-secrets.outputs.has_secrets == 'true'
       uses: amondnet/vercel-action@v25
       with:
         vercel-token: ${{ secrets.VERCEL_TOKEN }}
         vercel-args: '--no-wait'
         vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
         vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+        github-comment: true
 
     - name: Comment PR with deployment URL
-      if: github.event_name == 'pull_request'
+      if: |
+        github.event_name == 'pull_request' && 
+        steps.vercel-secrets.outputs.has_secrets == 'true'
       uses: actions/github-script@v7
       with:
         script: |
@@ -69,4 +88,14 @@ jobs:
               \n\nThis preview will be automatically updated when you push new commits to this PR.`
             });
           }
-
+          
+    - name: Build Success Message
+      run: |
+        echo "✅ Build completed successfully!"
+        if [[ "${{ steps.vercel-secrets.outputs.has_secrets }}" == "false" ]]; then
+          echo "⚠️ Vercel deployment was skipped due to missing secrets."
+          echo "To enable Vercel deployments, please add the following secrets to your repository:"
+          echo "  - VERCEL_TOKEN"
+          echo "  - VERCEL_ORG_ID"
+          echo "  - VERCEL_PROJECT_ID"
+        fi
